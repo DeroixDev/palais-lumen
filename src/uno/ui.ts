@@ -419,7 +419,7 @@ export class TableUI {
     this.openModal('color', `
       <h2 class="sh-title">Welche Farbe?</h2>
       <p class="sh-sub">${c.k === 'd4' ? '+4: Wer als Nächstes dran ist, zieht vier Karten. ' : ''}Deine Wahl gilt ab sofort für alle.</p>
-      <div class="picks">${COLOR_KEYS.map((k, i) => `<button class="pick pc-${k}" type="button" data-c="${k}" style="--cc:${CARD_COLORS[k]};--on:${ON_COLOR[k]}" aria-label="${COLOR_NAME[k]} (${SHAPE_NAME[k]}), ${counts[k]} auf der Hand">${symSVG(k)}<b>${COLOR_NAME[k]}</b><small>${counts[k]} auf der Hand</small><span class="pk-n" aria-hidden="true">${i + 1}</span></button>`).join('')}</div>
+      <div class="picks">${COLOR_KEYS.map((k, i) => `<button class="pick pc-${k}" type="button" data-c="${k}" style="--cc:${CARD_COLORS[k]};--on:${ON_COLOR[k]}" aria-label="${COLOR_NAME[k]} (${SHAPE_NAME[k]}), ${counts[k]} auf der Hand">${symSVG(k)}<b>${COLOR_NAME[k]}</b><span class="pk-cnt${counts[k] ? '' : ' zero'}" aria-hidden="true"><i class="cg"></i>${counts[k]}</span><span class="pk-n" aria-hidden="true">${i + 1}</span></button>`).join('')}</div>
       <button class="ghost cancel" type="button">Abbrechen</button>`, '.pick');
     this.q('.sheet').querySelectorAll<HTMLButtonElement>('.pick').forEach((b) => b.addEventListener('click', () => {
       const card = this.pickFor;
@@ -437,7 +437,7 @@ export class TableUI {
     this.openModal('target', `
       <h2 class="sh-title">Mit wem tauschen?</h2>
       <p class="sh-sub">Die 7: Du gibst deine Hand ab und bekommst die andere.</p>
-      <div class="picks tg">${others.map(({ s, i }) => `<button class="pick" type="button" data-i="${i}">${avatar(s.name, s.color)}<b>${esc(s.name)}</b><small>${s.count} ${s.count === 1 ? 'Karte' : 'Karten'}</small></button>`).join('')}</div>
+      <div class="picks tg">${others.map(({ s, i }) => `<button class="pick" type="button" data-i="${i}">${avatar(s.name, s.color)}<b>${esc(s.name)}</b><span class="tg-cnt" aria-label="${s.count} ${s.count === 1 ? 'Karte' : 'Karten'}">${s.count}<i class="cg"></i></span></button>`).join('')}</div>
       <button class="ghost cancel" type="button">Abbrechen</button>`, '.pick');
     this.q('.sheet').querySelectorAll<HTMLButtonElement>('.pick').forEach((b) => b.addEventListener('click', () => {
       const card = this.pickFor;
@@ -479,7 +479,7 @@ export class TableUI {
       ${ck ? `<div class="sh-clock"><span><small>Rundenzeit</small><b>${mmss(ck.roundMs)}</b></span><span><small>Züge in der Runde</small><b>${ck.moves}</b></span>${final ? `<span><small>Spielzeit</small><b>${mmss(ck.matchMs)}</b></span><span><small>Züge im Spiel</small><b>${ck.matchMoves}</b></span>` : ''}</div>` : ''}
       <ol class="score">${order.map(({ s, i }) => `<li class="${i === r.winner ? 'won' : ''}${i === v.me ? ' me' : ''}">
         ${avatar(s.name, s.color)}<span class="sc-name">${esc(s.name)}${i === v.me ? ' <small>(du)</small>' : ''}</span>
-        <span class="sc-hand">${i === r.winner ? 'leer' : `${r.hands[i]} in der Hand`}</span>
+        <span class="sc-hand${i === r.winner ? ' out' : ''}">${i === r.winner ? 'leer' : `<i class="cg"></i>${r.hands[i]}`}</span>
         <span class="sc-bar"><i style="transform:scaleX(${Math.min(1, s.score / target).toFixed(3)})"></i></span>
         <b class="sc-tot">${s.score}</b></li>`).join('')}</ol>
       <div class="row">${btn}</div>`, '.go');
@@ -723,9 +723,9 @@ export class TableUI {
       const ava = el.querySelector('.o-ava')!;
       const key = `${s.name}|${s.color}`;
       if (ava.getAttribute('data-k') !== key) { ava.setAttribute('data-k', key); ava.innerHTML = avatar(s.name, s.color); el.querySelector('.o-name')!.textContent = s.name; }
-      const sub = `${s.score} Pkt${s.away ? ' · weg, Bot spielt' : s.bot ? ' · Bot' : ''}`;
-      const subEl = el.querySelector('.o-sub')!;
-      if (subEl.textContent !== sub) subEl.textContent = sub;
+      const sub = `<span class="o-pts">${s.score}<small>Pkt</small></span>${s.away ? '<span class="o-bot away" title="weg, ein Bot spielt">weg</span>' : s.bot ? '<span class="o-bot">Bot</span>' : ''}`;
+      const subEl = el.querySelector<HTMLElement>('.o-sub')!;
+      if (subEl.dataset.k !== sub) { subEl.dataset.k = sub; subEl.innerHTML = sub; }
       el.classList.toggle('open', v.open === i);
       const u = el.querySelector('.o-uno')!;
       const ut = v.open === i ? 'Kein UNO!' : 'UNO';
@@ -751,7 +751,10 @@ export class TableUI {
     [...fan.children].forEach((m, j) => (m as HTMLElement).style.setProperty('--o', (j - mid).toFixed(1)));
     const ct = el.querySelector('.o-count')!;
     if (ct.textContent !== String(count)) ct.textContent = String(count);
-    el.classList.toggle('uno', count === 1);
+    // warn by the seat's real count, so the step-by-step deal never flashes a false warning
+    const real = this.v?.seats[i]?.count ?? count;
+    el.classList.toggle('uno', real === 1 && count === 1);
+    el.classList.toggle('low', real === 2 && count <= 2);
   }
 
   private renderMidNow(v: TableView) {
@@ -772,7 +775,7 @@ export class TableUI {
     const key = `${me.name}|${me.color}|${me.score}|${v.hand.length}`;
     if (box.dataset.k !== key) {
       box.dataset.k = key;
-      box.innerHTML = `${avatar(me.name, me.color)}<span class="me-txt"><b>${esc(me.name)}</b><span>${me.score} Pkt · ${v.hand.length} ${v.hand.length === 1 ? 'Karte' : 'Karten'}</span></span><span class="o-flash"></span>`;
+      box.innerHTML = `${avatar(me.name, me.color)}<span class="me-txt"><b>${esc(me.name)}</b><span class="me-meta"><span class="m-pts"><b>${me.score}</b> Pkt</span><span class="m-cnt" aria-label="${v.hand.length} ${v.hand.length === 1 ? 'Karte' : 'Karten'}"><i class="cg"></i>${v.hand.length}</span></span></span><span class="o-flash"></span>`;
     }
     const uno = this.q<HTMLButtonElement>('.b-uno');
     uno.disabled = !v.canUno;
